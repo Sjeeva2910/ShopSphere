@@ -1,0 +1,91 @@
+// Needs a running server and an admin account. Creates test data, so use a development database.
+require('dotenv').config();
+const assert = require('assert');
+const base = `http://localhost:${process.env.PORT || 5000}/api`;
+let n = 0;
+async function call(name, expected, method, path, token, body) {
+  const r = await fetch(base + path, { method, body: body && JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) } });
+  assert.strictEqual(r.status, expected, `${name}: got ${r.status}`);
+  console.log('PASS', ++n, name); return r.json();
+}
+(async () => {
+  const stamp = Date.now(), pw = 'password123';
+  const reg = e => call('register ' + e, 201, 'POST', '/auth/register', null, { name: 'T', email: `${e}${stamp}@test.com`, password: pw });
+  const a = (await reg('a')).token, b = (await reg('b')).token;
+  await call('duplicate email', 409, 'POST', '/auth/register', null, { name: 'T', email: `a${stamp}@test.com`, password: pw });
+  await call('wrong password', 401, 'POST', '/auth/login', null, { email: `a${stamp}@test.com`, password: 'wrongpass1' });
+  const boss = (await call('admin login', 200, 'POST', '/auth/login', null, { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD })).token;
+  await call('current user', 200, 'GET', '/auth/me', a);
+  await call('no token', 401, 'GET', '/cart');
+  await call('user blocked from admin', 403, 'GET', '/admin/stats', a);
+  const product = { name: 'Item ' + stamp, description: 'Test', price: 100, stock: 3, category_id: 1 };
+  await call('user cannot create product', 403, 'POST', '/products', a, product);
+  const { id } = await call('create product', 201, 'POST', '/products', boss, product);
+  await call('update product', 200, 'PUT', '/products/' + id, boss, { ...product, price: 150 });
+  const found = await call('search, filter, sort', 200, 'GET', `/products?search=${stamp}&category=1&sort=price_asc`);
+  assert.strictEqual(found[0].price, 150);
+  await call('add to cart', 201, 'POST', '/cart', a, { product_id: id, quantity: 2 });
+  await call('stock limit', 409, 'POST', '/cart', a, { product_id: id, quantity: 2 });
+  await call('change quantity', 200, 'PUT', '/cart/' + id, a, { quantity: 3 });
+  const details = { customer_name: 'T', address: 'Test street', phone: '9876543210' };
+  const order = await call('place order', 201, 'POST', '/orders', a, details);
+  assert.strictEqual(order.total, 450);
+  assert.strictEqual((await call('stock reduced', 200, 'GET', '/products/' + id)).stock, 0);
+  await call('empty cart rejected', 400, 'POST', '/orders', a, details);
+  await call('own order visible', 200, 'GET', '/orders/' + order.id, a);
+  await call('other user blocked', 404, 'GET', '/orders/' + order.id, b);
+  await call('order history', 200, 'GET', '/orders', a);
+  await call('admin all orders', 200, 'GET', '/admin/orders', boss);
+  await call('missing category update', 404, 'PUT', '/categories/999999', boss, { name: 'x' });
+  await call('missing category delete', 404, 'DELETE', '/categories/999999', boss);
+  const cat = await call('category create', 201, 'POST', '/categories', boss, { name: 'C' + stamp });
+  await call('category update', 200, 'PUT', '/categories/' + cat.id, boss, { name: 'D' + stamp });
+  await call('category delete', 200, 'DELETE', '/categories/' + cat.id, boss);
+  await call('invalid quantity', 400, 'POST', '/cart', a, { product_id: id, quantity: true });
+  await call('invalid transition', 409, 'PUT', `/admin/orders/${order.id}/status`, boss, { status: 'Delivered' });
+  const last = (await call('one-stock product', 201, 'POST', '/products', boss, { ...product, stock: 1 })).id;
+  for (const t of [a, b]) await call('add last item', 201, 'POST', '/cart', t, { product_id: last, quantity: 1 });
+  const codes = await Promise.all([a, b].map(t => fetch(base + '/orders', { method: 'POST', body: JSON.stringify(details),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t } }).then(r => r.status)));
+  assert.deepStrictEqual(codes.sort(), [201, 409]); console.log('PASS', ++n, 'simultaneous checkout sells once');
+  const same = { name: 'S' + stamp };
+  const sc = await call('category for same-name test', 201, 'POST', '/categories', boss, same);
+  await call('category update with same name', 200, 'PUT', '/categories/' + sc.id, boss, same);
+  await call('cleanup category', 200, 'DELETE', '/categories/' + sc.id, boss);
+  const current = { ...product, price: 150, stock: 0 };
+  await call('product update with no changes', 200, 'PUT', '/products/' + id, boss, current);
+  await call('missing product update', 404, 'PUT', '/products/999999', boss, current);
+  await call('password over 72 bytes', 400, 'POST', '/auth/register', null, { name: 'T', email: `long${stamp}@test.com`, password: 'é'.repeat(37) });
+  await call('password of exactly 72 bytes', 201, 'POST', '/auth/register', null, { name: 'T', email: `ok${stamp}@test.com`, password: 'é'.repeat(36) });
+  await call('login with 72 bytes plus one', 400, 'POST', '/auth/login', null, { email: `ok${stamp}@test.com`, password: 'é'.repeat(36) + 'x' });
+  const sharp = require('sharp'), fs = require('fs');
+  const make = f => sharp({ create: { width: 64, height: 64, channels: 3, background: '#c33' } })[f]().toBuffer();
+  const files = () => fs.readdirSync(__dirname + '/uploads').length;
+  async function image(name, expected, bytes, type = 'image/png') {
+    const before = files();
+    const f = new FormData();
+    for (const [k, v] of Object.entries(product)) f.append(k, v);
+    f.append('image', new Blob([bytes], { type }), 'a.img');
+    const r = await fetch(base + '/products', { method: 'POST', headers: { Authorization: 'Bearer ' + boss }, body: f });
+    assert.strictEqual(r.status, expected, name);
+    assert.strictEqual(files(), before + (expected === 201 ? 1 : 0), name + ': leftover file'); console.log('PASS', ++n, name);
+  }
+  await image('fake image rejected', 400, 'not an image');
+  const png = await make('png'), jpg = await make('jpeg'), webp = await make('webp');
+  await image('header-only PNG rejected', 400, Buffer.from('89504e470d0a1a0a0000000d', 'hex'));
+  await image('truncated PNG rejected', 400, png.subarray(0, png.length - 30));
+  await image('truncated JPEG rejected', 400, jpg.subarray(0, jpg.length / 2), 'image/jpeg');
+  await image('truncated WEBP rejected', 400, webp.subarray(0, webp.length - 10), 'image/webp');
+  await image('JPEG labelled as PNG rejected', 400, jpg);
+  await image('file over 2 MB rejected', 400, Buffer.alloc(2e6 + 1));
+  await image('valid PNG accepted', 201, png);
+  await image('valid JPEG accepted', 201, jpg, 'image/jpeg');
+  await image('valid WEBP accepted', 201, webp, 'image/webp');
+  await call('cancel order', 200, 'PUT', `/admin/orders/${order.id}/status`, boss, { status: 'Cancelled' });
+  assert.strictEqual((await call('stock restored', 200, 'GET', '/products/' + id)).stock, 3);
+  await call('dashboard stats', 200, 'GET', '/admin/stats', boss);
+  await call('delete product', 200, 'DELETE', '/products/' + id, boss);
+  await call('deleted product hidden', 404, 'GET', '/products/' + id);
+  console.log(`All ${n} requests passed`);
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

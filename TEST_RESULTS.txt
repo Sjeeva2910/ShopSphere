@@ -1,0 +1,74 @@
+API tests (npm test): 56 of 56 passed
+PASS 1 register a
+PASS 2 register b
+PASS 3 duplicate email
+PASS 4 wrong password
+PASS 5 admin login
+PASS 6 current user
+PASS 7 no token
+PASS 8 user blocked from admin
+PASS 9 user cannot create product
+PASS 10 create product
+PASS 11 update product
+PASS 12 search, filter, sort
+PASS 13 add to cart
+PASS 14 stock limit
+PASS 15 change quantity
+PASS 16 place order
+PASS 17 stock reduced
+PASS 18 empty cart rejected
+PASS 19 own order visible
+PASS 20 other user blocked
+PASS 21 order history
+PASS 22 admin all orders
+PASS 23 missing category update
+PASS 24 missing category delete
+PASS 25 category create
+PASS 26 category update
+PASS 27 category delete
+PASS 28 invalid quantity
+PASS 29 invalid transition
+PASS 30 one-stock product
+PASS 31 add last item
+PASS 32 add last item
+PASS 33 simultaneous checkout sells once
+PASS 34 category for same-name test
+PASS 35 category update with same name
+PASS 36 cleanup category
+PASS 37 product update with no changes
+PASS 38 missing product update
+PASS 39 password over 72 bytes
+PASS 40 password of exactly 72 bytes
+PASS 41 login with 72 bytes plus one
+PASS 42 fake image rejected
+PASS 43 header-only PNG rejected
+PASS 44 truncated PNG rejected
+PASS 45 truncated JPEG rejected
+PASS 46 truncated WEBP rejected
+PASS 47 JPEG labelled as PNG rejected
+PASS 48 file over 2 MB rejected
+PASS 49 valid PNG accepted
+PASS 50 valid JPEG accepted
+PASS 51 valid WEBP accepted
+PASS 52 cancel order
+PASS 53 stock restored
+PASS 54 dashboard stats
+PASS 55 delete product
+PASS 56 deleted product hidden
+
+Browser tests (Chromium): 13 of 13 passed
+PASS browser: admin login
+PASS browser: add category
+PASS browser: add product
+PASS browser: edit product and upload image
+PASS browser: dashboard
+PASS browser: users
+PASS browser: register
+PASS browser: user blocked from admin page
+PASS browser: search and add to cart
+PASS browser: checkout
+PASS browser: order history on mobile width
+PASS browser: admin cancels order
+PASS browser: no page errors
+
+Environment: Linux, Node 22, MariaDB. Not tested on Windows or Oracle MySQL.
